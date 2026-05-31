@@ -1,0 +1,169 @@
+services:
+  wireguard:
+    container_name: wireguard
+    image: lscr.io/linuxserver/wireguard:${WIREGUARD_VERSION}
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    sysctls:
+      - net.ipv4.conf.all.src_valid_mark=1
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TIMEZONE}
+      LOG_CONFS: true
+    networks:
+      - traefik
+    ports:
+      - 6881:6881 #inbound torrent traffic
+      - 6881:6881/udp #inbound torrent traffic
+    volumes:
+      - wireguard:/config
+      - /lib/modules:/lib/modules
+    secrets: # wireguard config '.conf' to place in /config/wg_confs
+      - source: wireguard_config
+        target: /config/wg_confs/wg.conf
+
+  sonarr:
+    container_name: sonarr
+    image: lscr.io/linuxserver/sonarr:${SONARR_VERSION}
+    restart: unless-stopped
+    environment:
+      TZ: ${TIMEZONE}
+      PUID: ${PUID}
+      PGID: ${PGID}
+      UMASK: ${UMASK}
+    depends_on:
+      - wireguard
+      - qbittorrent
+      - prowlarr
+    network_mode: service:wireguard
+    volumes:
+      - sonarr:/config
+      - media:/mnt/media
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.sonarr.rule=Host(`sonarr.${DOMAIN}`)"
+      - "traefik.http.services.sonarr.loadbalancer.server.port=8989"
+
+  radarr:
+    container_name: radarr
+    image: lscr.io/linuxserver/radarr:${RADARR_VERSION}
+    restart: unless-stopped
+    environment:
+      TZ: ${TIMEZONE}
+      PUID: ${PUID}
+      PGID: ${PGID}
+      UMASK: ${UMASK}
+    depends_on:
+      - wireguard
+      - qbittorrent
+      - prowlarr
+    network_mode: service:wireguard
+    volumes:
+      - radarr:/config
+      - media:/mnt/media
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.radarr.rule=Host(`radarr.${DOMAIN}`)"
+      - "traefik.http.services.radarr.loadbalancer.server.port=7878"
+
+  qbittorrent:
+    container_name: qbittorrent
+    image: lscr.io/linuxserver/qbittorrent:${QBITTORRENT_VERSION}
+    restart: unless-stopped
+    environment:
+      TZ: ${TIMEZONE}
+      PUID: ${PUID}
+      PGID: ${PGID}
+      UMASK: ${UMASK}
+    depends_on:
+      - wireguard
+    network_mode: service:wireguard
+    volumes:
+      - qbittorrent:/config
+      - media:/mnt/media
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.qbittorrent.rule=Host(`qb.${DOMAIN}`)"
+      - "traefik.http.services.qbittorrent.loadbalancer.server.port=8080"
+
+  prowlarr:
+    container_name: prowlarr
+    image: lscr.io/linuxserver/prowlarr:${PROWLARR_VERSION}
+    restart: unless-stopped
+    environment:
+      TZ: ${TIMEZONE}
+      PUID: ${PUID}
+      PGID: ${PGID}
+      UMASK: ${UMASK}
+    depends_on:
+      - wireguard
+    network_mode: service:wireguard
+    volumes:
+      - prowlarr:/config
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.prowlarr.rule=Host(`prowlarr.${DOMAIN}`)"
+      - "traefik.http.services.prowlarr.loadbalancer.server.port=9696"
+
+  bazarr:
+    container_name: bazarr
+    image: lscr.io/linuxserver/bazarr:${BAZARR_VERSION}
+    restart: unless-stopped
+    environment:
+      TZ: ${TIMEZONE}
+      PUID: ${PUID}
+      PGID: ${PGID}
+      UMASK: ${UMASK}
+    depends_on:
+      - wireguard
+      - sonarr
+      - radarr
+    network_mode: service:wireguard
+    volumes:
+      - bazarr:/config
+      - media:/mnt/media
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.bazarr.rule=Host(`bazarr.${DOMAIN}`)"
+      - "traefik.http.services.bazarr.loadbalancer.server.port=6767"
+
+  seerr:
+    container_name: seerr
+    image: ghcr.io/seerr-team/seerr:${SEERR_VERSION}
+    init: true
+    restart: unless-stopped
+    environment:
+      TZ: ${TIMEZONE}
+    depends_on:
+      - sonarr
+      - radarr
+    networks:
+      - traefik
+    volumes:
+      - seerr:/app/config
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.seerr.rule=Host(`seerr.${DOMAIN}`)"
+      - "traefik.http.services.seerr.loadbalancer.server.port=5055"
+
+networks:
+  traefik:
+    external: true
+
+volumes:
+  wireguard:
+  sonarr:
+  radarr:
+  qbittorrent:
+  bazarr:
+  prowlarr:
+  seerr:
+  media:
+    external: true
+
+secrets:
+  wireguard_config:
+    file: ./wg.conf
